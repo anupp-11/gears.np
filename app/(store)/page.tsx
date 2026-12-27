@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { createPublicClient } from "@/lib/supabase/public";
@@ -10,39 +11,47 @@ import { ArrowRight, TrendingUp, Trophy, Calendar, MapPin, Ticket } from "lucide
 // Served from cache, rebuilt at most once a minute (and right after admin edits)
 export const revalidate = 60;
 
+const SHOP_ALL_LIMIT = 8;
+
+// A product row as selected below (team comes back as `teams`)
+type CardProduct = ComponentProps<typeof ProductCard>["product"] & {
+  teams?: ComponentProps<typeof ProductCard>["product"]["team"];
+  is_active?: boolean;
+};
+
 export default async function HomePage() {
   const supabase = createPublicClient();
 
   const productSelect = `
     *,
-    teams!inner(*),
+    teams(*),
     product_images(image_url, sort_order)
   `;
 
   // All homepage data in parallel (one round trip instead of six in a row)
   const [
     settings,
-    { data: featured },
-    { data: latestProducts },
+    { data: shopAllProducts },
+    { data: sectionRows },
     { data: homepageBanners },
     { data: upcomingEvents },
     { data: teams },
   ] = await Promise.all([
     getSiteSettings(),
-    supabase
-      .from("products")
-      .select(productSelect)
-      .eq("is_featured", true)
-      .eq("is_active", true)
-      .order("created_at", { ascending: false })
-      .limit(8),
-    // Fallback when nothing is featured
+    // "Shop All": active products in the order set in Admin > Homepage
     supabase
       .from("products")
       .select(productSelect)
       .eq("is_active", true)
+      .order("sort_order", { ascending: true })
       .order("created_at", { ascending: false })
-      .limit(8),
+      .limit(SHOP_ALL_LIMIT),
+    // Admin-made sections (only active ones are visible to visitors)
+    supabase
+      .from("homepage_sections")
+      .select(`id, title, label, homepage_section_products(sort_order, products(${productSelect}))`)
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true }),
     supabase
       .from("homepage_banners")
       .select("*")
@@ -65,7 +74,19 @@ export default async function HomePage() {
       .order("name"),
   ]);
 
-  const featuredProducts = featured && featured.length > 0 ? featured : latestProducts;
+  // Each section's products in the chosen order; inactive/deleted products drop out,
+  // and sections left with no products aren't shown
+  const sections = (sectionRows ?? [])
+    .map((section) => ({
+      id: section.id as string,
+      title: section.title as string,
+      label: section.label as string | null,
+      products: [...((section.homepage_section_products ?? []) as unknown as { sort_order: number; products: CardProduct | null }[])]
+        .sort((a, b) => a.sort_order - b.sort_order)
+        .map((row) => row.products)
+        .filter((product): product is CardProduct => !!product && product.is_active !== false),
+    }))
+    .filter((section) => section.products.length > 0);
 
   const teamsWithCount = teams?.map(team => ({
     ...team,
@@ -180,39 +201,48 @@ export default async function HomePage() {
         </section>
       )}
 
-      {/* Featured Products */}
+      {/* Admin-made product sections (Admin > Homepage) */}
+      {sections.map((section) => (
+        <section key={section.id} className="py-16 bg-background">
+          <div className="container mx-auto px-4">
+            <div className="mb-8">
+              {section.label && (
+                <div className="flex items-center gap-2 text-[#e10600] mb-2">
+                  <TrendingUp className="h-5 w-5" />
+                  <span className="text-sm font-semibold uppercase tracking-wide">{section.label}</span>
+                </div>
+              )}
+              <h2 className="text-3xl font-bold">{section.title}</h2>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
+              {section.products.map((product) => (
+                <ProductCard key={product.id} product={{ ...product, team: product.teams }} />
+              ))}
+            </div>
+          </div>
+        </section>
+      ))}
+
+      {/* Shop All: products in the order set in Admin > Homepage */}
       <section className="py-16 bg-background">
         <div className="container mx-auto px-4">
-          <div className="flex items-center justify-between mb-8">
-            <div>
-              <div className="flex items-center gap-2 text-[#e10600] mb-2">
-                <TrendingUp className="h-5 w-5" />
-                <span className="text-sm font-semibold uppercase tracking-wide">Featured</span>
+          <h2 className="text-3xl font-bold mb-8">Shop All</h2>
+          {shopAllProducts && shopAllProducts.length > 0 ? (
+            <>
+              {/* 2 columns on phones and tablets, 4 on desktop: 8 products always fill whole rows */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+                {(shopAllProducts as unknown as CardProduct[]).map((product) => (
+                  <ProductCard key={product.id} product={{ ...product, team: product.teams }} />
+                ))}
               </div>
-              <h2 className="text-3xl font-bold">
-                {featuredProducts?.some((p: { is_featured: boolean }) => p.is_featured) ? 'Popular Products' : 'Latest Products'}
-              </h2>
-            </div>
-            <Link href="/shop">
-              <Button variant="outline">
-                View All <ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
-            </Link>
-          </div>
-          {featuredProducts && featuredProducts.length > 0 ? (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
-              {featuredProducts.map((product: any) => {
-                return (
-                  <ProductCard
-                    key={product.id}
-                    product={{
-                      ...product,
-                      team: product.teams,
-                    }}
-                  />
-                );
-              })}
-            </div>
+              <div className="mt-10 flex justify-center">
+                <Link href="/shop">
+                  <Button size="lg" className="bg-[#e10600] hover:bg-[#c10500] text-white">
+                    View All <ArrowRight className="ml-2 h-4 w-4" />
+                  </Button>
+                </Link>
+              </div>
+            </>
           ) : (
             <div className="text-center py-12">
               <p className="text-muted-foreground">No products available yet. Check back soon!</p>

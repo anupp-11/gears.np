@@ -93,7 +93,7 @@ export function ShopFilters({ categories, teams, currentFilters, isMobile = fals
               <SelectValue placeholder="Sort" />
             </SelectTrigger>
             <SelectContent align="center" side="bottom" sideOffset={4} className="w-[var(--radix-select-trigger-width)]">
-              <SelectItem value="newest">Newest</SelectItem>
+              <SelectItem value="newest">Featured</SelectItem>
               <SelectItem value="price-asc">Price: Low</SelectItem>
               <SelectItem value="price-desc">Price: High</SelectItem>
               <SelectItem value="name">Name: A-Z</SelectItem>
@@ -239,7 +239,7 @@ export function ShopFilters({ categories, teams, currentFilters, isMobile = fals
             <div className="flex items-center space-x-2">
               <RadioGroupItem value="newest" id="newest" />
               <Label htmlFor="newest" className="cursor-pointer">
-                Newest First
+                Featured
               </Label>
             </div>
             <div className="flex items-center space-x-2">

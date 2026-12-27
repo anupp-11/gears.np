@@ -59,7 +59,8 @@ export default async function ShopPage({
       query = query.order("name", { ascending: true });
       break;
     default:
-      query = query.order("created_at", { ascending: false });
+      // Same order as the homepage "Shop All" section (Admin > Homepage)
+      query = query.order("sort_order", { ascending: true }).order("created_at", { ascending: false });
   }
 
   // Apply pagination
